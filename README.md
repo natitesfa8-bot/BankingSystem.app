@@ -1,0 +1,111 @@
+# Banking System Demo
+
+This is a local banking simulation. It is not connected to a bank and must not
+be used for real money or sensitive financial records.
+
+## Build and run
+
+Requires Java 25 or newer (the Java LTS release targeted by this project) and Maven:
+
+```powershell
+mvn package
+java -jar target\banking-system-1.0.0.jar
+```
+
+The application opens its Swing interface by default. Run with `--console` to
+use the terminal interface:
+
+```powershell
+java -jar target\banking-system-1.0.0.jar --console
+```
+
+Run the Java tests with:
+
+```powershell
+mvn test
+```
+
+The interface includes separate customer and admin dashboards, transaction,
+loan, and scheduled-transfer tables, and charts for balance history and
+monthly outgoing transactions.
+
+## Web version
+
+The Flask web app runs alongside the Java app and stores its data separately
+in `web\banking_web.db`. It supports registration and login, multiple checking,
+savings, and business accounts, deposits and withdrawals, internal and
+scheduled transfers, account freeze/close controls, monthly savings interest,
+amortized loans with repayment schedules, transaction charts, and monthly CSV
+statements. The first web registrant is an Administrator and can suspend or
+reactivate customer access; later registrants are Customers. This local
+version does not synchronize with the Java database.
+
+Requires Python 3.10 or newer:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m web.app
+```
+
+Open `http://127.0.0.1:5000` in a browser. Use `BANKING_WEB_DATABASE` to select
+another web database path, `BANKING_WEB_NAME` to change the displayed bank name
+(default `Northstar Banking`), `BANKING_WEB_SECRET` to set a persistent session
+secret, `BANKING_WEB_HOST` to change the bind address (default `127.0.0.1`),
+`BANKING_WEB_SAVINGS_APY` to set the demo savings APY, and
+`BANKING_WEB_LOAN_APR` to set the demo loan APR. Defaults are 2% APY, 8% APR,
+and 12 months. Due interest, repayments, and scheduled transfers are processed
+when a user signs in or opens the dashboard. For automated tests, run:
+
+```powershell
+python -m unittest discover -s web -p "test_*.py"
+```
+
+### Open the web app on a phone
+
+1. Connect the phone and PC to the same trusted Wi-Fi network.
+2. In the PowerShell window where you run the app, set the host and start it:
+
+   ```powershell
+   $env:BANKING_WEB_HOST = "0.0.0.0"
+   python -m web.app
+   ```
+
+3. Run `ipconfig` on the PC and find its IPv4 address under the active Wi-Fi
+   adapter (for example, `192.168.1.23`).
+4. On the phone, open `http://192.168.1.23:5000`, replacing that example with
+   the PC's address.
+
+If Windows Firewall asks, allow Python on **Private networks only**. This demo
+uses HTTP without TLS: keep it on a trusted private network, don't forward the
+port on your router or expose it to the internet, and don't use real passwords
+or financial data. The default `127.0.0.1` setting remains local to the PC.
+
+The SQLite database is created as `banking.db` in the current working
+directory. Choose another location with a Java system property:
+
+```powershell
+java "-Dbanking.database.path=C:\data\banking.db" -jar target\banking-system-1.0.0.jar
+```
+
+## Demo financial rules
+
+- Savings accounts earn 2% APY, credited monthly for completed calendar months.
+- Checking and business accounts earn no interest.
+- Loans use an 8% APR and a 12-month amortization schedule by default.
+- Scheduled one-time or monthly transfers are processed when the app starts.
+- Due loan installments are debited at startup when the linked account is active
+  and has sufficient funds. Unpaid installments remain due for a later run.
+- Customers can freeze/unfreeze accounts, close eligible zero-balance accounts,
+  and export monthly transaction statements as CSV.
+
+Rates and the default loan term can be changed with Java properties:
+
+```powershell
+java "-Dbanking.savings.apy=0.025" "-Dbanking.loan.apr=0.075" "-Dbanking.loan.termMonths=24" -jar target\banking-system-1.0.0.jar
+```
+
+Rates are decimal fractions (for example, `0.025` means 2.5%); supported loan
+terms are 1-60 months. These sample rates and calculations are for demonstration
+only. SQLite data is not encrypted at rest.

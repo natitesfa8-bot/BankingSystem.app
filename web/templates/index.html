@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f7fb">
+  <title>{{ banking_name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+  <main class="auth-shell" id="auth-view">
+    <section class="auth-card">
+      <a class="brand" href="/" aria-label="{{ banking_name }} home">
+        <span class="brand-mark">{{ banking_name[0] | upper }}</span>
+        <span>{{ banking_name }}</span>
+      </a>
+      <p class="eyebrow">YOUR MONEY, IN FOCUS</p>
+      <h1 id="auth-title">Welcome back</h1>
+      <p class="muted" id="auth-description">Sign in to your local demo account.</p>
+      <form id="auth-form">
+        <label for="username">Username</label>
+        <input id="username" name="username" autocomplete="username" minlength="3"
+               maxlength="32" required>
+        <div id="name-field" class="hidden">
+          <label for="owner-name">Your name</label>
+          <input id="owner-name" name="owner_name" autocomplete="name" maxlength="80">
+        </div>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password"
+               autocomplete="current-password" minlength="8" maxlength="256" required>
+        <button class="button button-primary full-width" type="submit" id="auth-submit">
+          Sign in
+        </button>
+      </form>
+      <p class="auth-switch muted">
+        <span id="auth-switch-label">New here?</span>
+        <button class="text-button" type="button" id="auth-switch">Create an account</button>
+      </p>
+      <p class="demo-note">Local banking simulation · Not connected to a financial institution</p>
+    </section>
+  </main>
+
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <a class="brand" href="#">
+        <span class="brand-mark">{{ banking_name[0] | upper }}</span>
+        <span>{{ banking_name }}</span>
+      </a>
+      <div class="topbar-user">
+        <span class="role-badge" id="role-badge"></span>
+        <span id="user-name" class="user-name"></span>
+        <button class="button button-outline button-small" id="signout" type="button">
+          Sign out
+        </button>
+      </div>
+    </header>
+
+    <main class="page-shell">
+      <section class="welcome-row">
+        <div>
+          <p class="eyebrow">OVERVIEW</p>
+          <h1>Your finances, at a glance.</h1>
+          <p class="muted">A clear view of your accounts and recent activity.</p>
+        </div>
+        <label class="account-select-label" for="account-picker">
+          Active account
+          <select id="account-picker"></select>
+        </label>
+      </section>
+
+      <section class="summary-grid" aria-label="Account summary">
+        <article class="balance-card">
+          <div class="balance-card-top">
+            <span class="balance-label">Available balance</span>
+            <span class="status-pill" id="account-status"></span>
+          </div>
+          <strong id="account-balance">$0.00</strong>
+          <span id="account-meta" class="balance-meta"></span>
+        </article>
+        <article class="summary-card">
+          <span class="summary-icon icon-blue">↗</span>
+          <span class="summary-caption">Transactions</span>
+          <strong id="transaction-count">0</strong>
+          <span class="summary-foot">on this account</span>
+        </article>
+        <article class="summary-card">
+          <span class="summary-icon icon-green">⌁</span>
+          <span class="summary-caption">Outgoing this month</span>
+          <strong id="outgoing-total">$0.00</strong>
+          <span class="summary-foot">withdrawals and transfers</span>
+        </article>
+      </section>
+
+      <section class="content-grid">
+        <article class="panel chart-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Balance history</h2>
+              <p class="muted">Account balance after each transaction</p>
+            </div>
+            <span class="chart-key"><i></i> Balance</span>
+          </div>
+          <canvas id="balance-chart" aria-label="Balance history chart"></canvas>
+        </article>
+        <article class="panel chart-panel spending-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Monthly outflow</h2>
+              <p class="muted">Outgoing activity over six months</p>
+            </div>
+          </div>
+          <canvas id="spending-chart" aria-label="Monthly outflow chart"></canvas>
+        </article>
+      </section>
+
+      <section class="content-grid action-grid">
+        <article class="panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Quick action</h2>
+              <p class="muted">Record a demo deposit or withdrawal.</p>
+            </div>
+          </div>
+          <form id="transaction-form" class="form-grid">
+            <label for="transaction-type">Action</label>
+            <select id="transaction-type" name="type">
+              <option value="deposit">Deposit</option>
+              <option value="withdrawal">Withdraw</option>
+            </select>
+            <label for="transaction-amount">Amount</label>
+            <div class="amount-input">
+              <span>$</span>
+              <input id="transaction-amount" name="amount" type="number" min="0.01"
+                     max="100000000" step="0.01" placeholder="0.00" required>
+            </div>
+            <button class="button button-primary" type="submit">Continue</button>
+          </form>
+        </article>
+        <article class="panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Move money</h2>
+              <p class="muted">Transfer between your accounts.</p>
+            </div>
+          </div>
+          <form id="transfer-form" class="form-grid">
+            <label for="transfer-target">To account</label>
+            <select id="transfer-target" required></select>
+            <label for="transfer-amount">Amount</label>
+            <div class="amount-input">
+              <span>$</span>
+              <input id="transfer-amount" name="amount" type="number" min="0.01"
+                     max="100000000" step="0.01" placeholder="0.00" required>
+            </div>
+            <label for="transfer-description">Note <span class="optional">(optional)</span></label>
+            <input id="transfer-description" maxlength="120" placeholder="What is this for?">
+            <button class="button button-primary" type="submit">Transfer</button>
+          </form>
+        </article>
+      </section>
+
+      <section class="content-grid account-grid">
+        <article class="panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Your accounts</h2>
+              <p class="muted">Open another account or manage this one.</p>
+            </div>
+          </div>
+          <form id="new-account-form" class="inline-form">
+            <label class="sr-only" for="new-account-type">New account type</label>
+            <select id="new-account-type">
+              <option value="CHECKING">Checking</option>
+              <option value="SAVINGS">Savings</option>
+              <option value="BUSINESS">Business</option>
+            </select>
+            <button class="button button-outline" type="submit">Open account</button>
+          </form>
+          <div class="account-actions">
+            <button class="button button-outline" id="status-action" type="button">Freeze account</button>
+            <button class="button button-danger-outline" id="close-account" type="button">Close account</button>
+          </div>
+          <p class="footnote">Only zero-balance accounts can be closed. Closed accounts cannot be reopened.</p>
+        </article>
+        <article class="panel statement-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Monthly statement</h2>
+              <p class="muted">Download account activity as a CSV file.</p>
+            </div>
+          </div>
+          <form id="statement-form" class="inline-form">
+            <label class="sr-only" for="statement-month">Statement month</label>
+            <input id="statement-month" type="month" required>
+            <button class="button button-outline" type="submit">Export CSV</button>
+          </form>
+        </article>
+      </section>
+
+      <section class="content-grid finance-grid">
+        <article class="panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Personal loan</h2>
+              <p class="muted" id="loan-rate-label">Demo financing with a monthly repayment plan.</p>
+            </div>
+          </div>
+          <form id="loan-form" class="form-grid">
+            <label for="loan-principal">Loan amount</label>
+            <div class="amount-input">
+              <span>$</span>
+              <input id="loan-principal" type="number" min="0.01" max="100000000"
+                     step="0.01" placeholder="0.00" required>
+            </div>
+            <label for="loan-term">Term</label>
+            <select id="loan-term">
+              <option value="6">6 months</option>
+              <option value="12" selected>12 months</option>
+              <option value="24">24 months</option>
+              <option value="36">36 months</option>
+              <option value="60">60 months</option>
+            </select>
+            <button class="button button-primary" type="submit">Apply for loan</button>
+          </form>
+        </article>
+        <article class="panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Schedule a transfer</h2>
+              <p class="muted">Set a one-time or monthly transfer between your accounts.</p>
+            </div>
+          </div>
+          <form id="schedule-form" class="form-grid">
+            <label for="schedule-target">To account</label>
+            <select id="schedule-target" required></select>
+            <label for="schedule-amount">Amount</label>
+            <div class="amount-input">
+              <span>$</span>
+              <input id="schedule-amount" type="number" min="0.01" max="100000000"
+                     step="0.01" placeholder="0.00" required>
+            </div>
+            <label for="schedule-date">First transfer</label>
+            <input id="schedule-date" type="date" required>
+            <label for="schedule-frequency">Frequency</label>
+            <select id="schedule-frequency">
+              <option value="0">One time</option>
+              <option value="1">Monthly</option>
+            </select>
+            <label for="schedule-description">Note</label>
+            <input id="schedule-description" maxlength="120" value="Scheduled transfer" required>
+            <button class="button button-primary" type="submit">Schedule transfer</button>
+          </form>
+        </article>
+      </section>
+
+      <section class="content-grid finance-grid">
+        <article class="panel data-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Loan repayment schedule</h2>
+              <p class="muted">Installments for your accounts</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Loan</th><th>Due</th><th>Payment</th><th>Principal</th><th>Interest</th><th>Status</th></tr>
+              </thead>
+              <tbody id="loan-list"></tbody>
+            </table>
+            <p id="empty-loans" class="empty-state">No loans yet.</p>
+          </div>
+        </article>
+        <article class="panel data-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Scheduled transfers</h2>
+              <p class="muted">Due dates and active instructions</p>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>From</th><th>To</th><th>Amount</th><th>Next due</th><th>Frequency</th><th></th></tr>
+              </thead>
+              <tbody id="scheduled-list"></tbody>
+            </table>
+            <p id="empty-scheduled" class="empty-state">No scheduled transfers.</p>
+          </div>
+        </article>
+      </section>
+
+      <section class="panel activity-panel hidden" id="admin-panel">
+        <div class="panel-heading activity-heading">
+          <div>
+            <h2>Customer access</h2>
+            <p class="muted">Administrator controls for demo customer accounts</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Customer</th><th>Accounts</th><th>Status</th><th></th></tr>
+            </thead>
+            <tbody id="customer-list"></tbody>
+          </table>
+          <p id="empty-customers" class="empty-state">No customers registered yet.</p>
+        </div>
+      </section>
+
+      <section class="panel activity-panel">
+        <div class="panel-heading activity-heading">
+          <div>
+            <h2>Recent activity</h2>
+            <p class="muted">Your latest account transactions</p>
+          </div>
+          <span class="activity-count" id="activity-label">0 entries</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Transaction</th><th>Date</th><th>Description</th><th>Amount</th><th>Balance</th></tr>
+            </thead>
+            <tbody id="transaction-list"></tbody>
+          </table>
+          <p id="empty-transactions" class="empty-state hidden">Activity will appear here as you use the account.</p>
+        </div>
+      </section>
+      <footer class="page-footer">For demonstration only. This app is not a real bank.</footer>
+    </main>
+  </div>
+
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

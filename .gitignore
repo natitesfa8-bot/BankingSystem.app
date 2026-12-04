@@ -1,0 +1,12 @@
+/target/
+*.class
+/banking.db
+/banking.db-journal
+/banking.db-shm
+/banking.db-wal
+/.venv/
+__pycache__/
+*.py[cod]
+/web/banking_web.db
+/web/banking_web.db-shm
+/web/banking_web.db-wal
