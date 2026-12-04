@@ -5,7 +5,7 @@ import unittest
 from datetime import date
 from pathlib import Path
 
-from app import create_app
+from web.app import create_app
 
 
 class BankingWebTests(unittest.TestCase):
@@ -143,6 +143,19 @@ class BankingWebTests(unittest.TestCase):
             headers=headers,
         )
         self.assertEqual(response.status_code, 404)
+
+    def test_logout_clears_authenticated_session(self):
+        user = self.register()
+        response = self.client.post(
+            "/api/logout",
+            headers=self.csrf_headers(user),
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get_json()["ok"])
+        self.assertFalse(self.client.get("/api/session").get_json()["authenticated"])
+
+        response = self.client.get("/api/dashboard")
+        self.assertEqual(response.status_code, 401)
 
     def test_only_admin_can_manage_customer_access(self):
         administrator = self.register(username="admin_user")
