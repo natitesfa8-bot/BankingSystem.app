@@ -16,4 +16,4 @@ ENV PORT=5000
 VOLUME ["/data"]
 EXPOSE 5000
 
-CMD ["sh", "-c", "gunicorn --bind 0.0.0.0:${PORT} --workers 2 --timeout 30 web.app:create_app()"]
+CMD ["sh", "-c", "exec gunicorn --bind 0.0.0.0:${PORT} --workers 2 --timeout 30 'web.app:create_app()'"]
