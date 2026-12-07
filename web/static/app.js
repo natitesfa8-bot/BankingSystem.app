@@ -352,8 +352,8 @@ function drawBalanceChart(points) {
   const chartHeight = Math.max(1, height - pad.top - pad.bottom);
   ctx.font = "11px system-ui, sans-serif";
   ctx.lineWidth = 1;
-  ctx.strokeStyle = "#e9edf3";
-  ctx.fillStyle = "#8b96a7";
+  ctx.strokeStyle = "#ece6da";
+  ctx.fillStyle = "#8c8372";
   if (!points.length) {
     ctx.fillText("Your balance history will appear here.", pad.left, height / 2);
     return;
@@ -388,13 +388,13 @@ function drawBalanceChart(points) {
     if (index === 0) ctx.moveTo(point.x, point.y);
     else ctx.lineTo(point.x, point.y);
   });
-  ctx.strokeStyle = "#3478e5";
+  ctx.strokeStyle = "#bd913d";
   ctx.lineWidth = 2.5;
   ctx.lineJoin = "round";
   ctx.stroke();
   const gradient = ctx.createLinearGradient(0, pad.top, 0, height - pad.bottom);
-  gradient.addColorStop(0, "rgba(52, 120, 229, .18)");
-  gradient.addColorStop(1, "rgba(52, 120, 229, 0)");
+  gradient.addColorStop(0, "rgba(189, 145, 61, .2)");
+  gradient.addColorStop(1, "rgba(189, 145, 61, 0)");
   ctx.lineTo(xy[xy.length - 1].x, height - pad.bottom);
   ctx.lineTo(xy[0].x, height - pad.bottom);
   ctx.closePath();
@@ -412,7 +412,7 @@ function drawSpendingChart(months, totals) {
   const max = Math.max(1, ...totals);
   ctx.font = "11px system-ui, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillStyle = "#8b96a7";
+  ctx.fillStyle = "#8c8372";
   const slot = chartWidth / Math.max(1, months.length);
   months.forEach((month, index) => {
     const value = Number(totals[index] || 0);
@@ -420,11 +420,11 @@ function drawSpendingChart(months, totals) {
     const barWidth = Math.min(34, slot * 0.56);
     const x = pad.left + index * slot + (slot - barWidth) / 2;
     const y = pad.top + chartHeight - barHeight;
-    ctx.fillStyle = "#dce9ff";
+    ctx.fillStyle = "#efe2bf";
     ctx.beginPath();
     ctx.roundRect(x, y, barWidth, Math.max(2, barHeight), 6);
     ctx.fill();
-    ctx.fillStyle = "#728097";
+    ctx.fillStyle = "#817765";
     const [year, monthNumber] = month.split("-").map(Number);
     ctx.fillText(
       new Date(year, monthNumber - 1, 1).toLocaleString("en-US", { month: "short" }),
@@ -432,7 +432,7 @@ function drawSpendingChart(months, totals) {
       height - 12,
     );
     if (value > 0) {
-      ctx.fillStyle = "#4d5d72";
+      ctx.fillStyle = "#5e5137";
       ctx.fillText(money.format(value), x + barWidth / 2, Math.max(12, y - 6));
     }
   });
