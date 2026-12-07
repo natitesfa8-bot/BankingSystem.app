@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: northstar-banking-pwa-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    envVars:
+      - key: BANKING_WEB_ENV
+        value: production
+      - key: BANKING_WEB_SECRET
+        generateValue: true
+      - key: BANKING_WEB_DATABASE
+        value: /tmp/banking_web.db
+      - key: BANKING_WEB_NAME
+        value: Northstar Banking

@@ -68,6 +68,38 @@ class BankingWebTests(unittest.TestCase):
         self.assertIn(b"Harbor Credit Union home", response.data)
         self.assertNotIn(b"Northstar Banking", response.data)
 
+    def test_pwa_manifest_and_service_worker_are_available(self):
+        self.app.config["BANKING_NAME"] = "Harbor Credit Union"
+        page = self.client.get("/")
+        manifest_response = self.client.get("/manifest.webmanifest")
+        manifest = manifest_response.get_json()
+        service_worker = self.client.get("/service-worker.js")
+        icons = [
+            self.client.get("/static/icons/app-icon-192.png"),
+            self.client.get("/static/icons/app-icon-512.png"),
+        ]
+        service_worker_body = service_worker.get_data()
+        for icon in icons:
+            icon.get_data()
+
+        self.assertIn(b'rel="manifest" href="/manifest.webmanifest"', page.data)
+        self.assertEqual(manifest_response.mimetype, "application/manifest+json")
+        self.assertEqual(manifest["name"], "Harbor Credit Union")
+        self.assertEqual(manifest["short_name"], "Harbor Credi")
+        self.assertEqual(manifest["display"], "standalone")
+        self.assertEqual(manifest["scope"], "/")
+        self.assertEqual(
+            {icon["sizes"] for icon in manifest["icons"]}, {"192x192", "512x512"}
+        )
+        self.assertEqual(service_worker.status_code, 200)
+        self.assertIn(b'addEventListener("fetch"', service_worker_body)
+        self.assertNotIn(b"caches.open", service_worker_body)
+        self.assertTrue(all(icon.status_code == 200 for icon in icons))
+        self.assertTrue(all(icon.mimetype == "image/png" for icon in icons))
+        service_worker.close()
+        for icon in icons:
+            icon.close()
+
     def test_register_deposit_and_transfer_record_one_entry_per_side(self):
         user = self.register()
         source = self.account_numbers()[0]

@@ -114,6 +114,33 @@ uses HTTP without TLS: keep it on a trusted private network, don't forward the
 port on your router or expose it to the internet, and don't use real passwords
 or financial data. The default `127.0.0.1` setting remains local to the PC.
 
+### Install the web app on a phone
+
+The web app includes installable PWA support. To install it from Chrome on
+Android, first serve it from an HTTPS address, open that address in Chrome, then
+choose **Install app** from the browser menu. You can also use **Add to Home
+screen** where that option is shown.
+
+The local `http://192.168...` phone address above is not a secure context, so
+Chrome will not offer full PWA installation from it. PWA installation needs a
+valid HTTPS site (or localhost on the same device). The service worker does not
+cache account pages or API responses, so the app still needs a network
+connection and does not store banking data for offline use.
+
+### Deploy a free demo to Render
+
+The root `render.yaml` defines a free Docker web service with HTTPS, a generated
+session secret, and the `/ready` health check. To create it, push the repository
+to GitHub, sign in to Render, choose **New → Blueprint**, connect this
+repository, and apply the `render.yaml` configuration. Render will provide the
+HTTPS URL to open on the phone.
+
+The free service uses temporary storage. Its demo accounts can be erased when
+Render restarts or redeploys the service, and free instances may sleep when idle.
+Do not enter real financial or personal information. Persistent storage requires
+a paid Render disk or a separately configured database; this setup does not
+enable paid resources.
+
 The SQLite database is created as `banking.db` in the current working
 directory. Choose another location with a Java system property:
 

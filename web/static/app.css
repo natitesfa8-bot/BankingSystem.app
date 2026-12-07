@@ -297,14 +297,47 @@ select:focus {
 .avatar-control {
   position: relative;
   display: grid;
-  width: 38px;
-  height: 38px;
-  border: 1px solid #e8dfcb;
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border: 2px solid #fffefa;
   border-radius: 50%;
   background: #f6eed9;
   cursor: pointer;
+  box-shadow: 0 0 0 1px #e8dfcb, 0 3px 8px rgba(48, 39, 20, .12);
   overflow: hidden;
   place-items: center;
+  transition: box-shadow .18s ease, transform .18s ease;
+}
+
+.avatar-control:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 2px #c9a85d, 0 5px 12px rgba(48, 39, 20, .15);
+}
+
+.avatar-control:focus-within {
+  outline: 3px solid rgba(189, 145, 61, .38);
+  outline-offset: 3px;
+}
+
+.avatar-control::after {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  border: 1px solid #fffefa;
+  border-radius: 50%;
+  color: #2b2416;
+  background: #d7b45f;
+  content: "+";
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  place-items: center;
+  pointer-events: none;
 }
 
 .avatar-control input {
@@ -315,21 +348,49 @@ select:focus {
 }
 
 .user-avatar {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+  border-radius: 50%;
   object-fit: cover;
 }
 
 .avatar-initials {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
   color: #745a25;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 800;
+  place-items: center;
 }
 
 .topbar-user {
+  margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
+}
+
+.profile-chip {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 5px 7px 5px 12px;
+  border: 1px solid #e9e3d8;
+  border-radius: 999px;
+  background: rgba(255, 254, 250, .96);
+  box-shadow: 0 4px 12px rgba(48, 39, 20, .05);
+}
+
+.profile-details {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
 }
 
 .role-badge {
@@ -343,9 +404,18 @@ select:focus {
 }
 
 .user-name {
-  color: #536179;
+  max-width: 140px;
+  overflow: hidden;
+  color: var(--ink);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profile-details .role-badge {
+  padding: 2px 7px;
+  font-size: 8px;
 }
 
 .page-shell {
@@ -890,11 +960,11 @@ td:nth-last-child(-n + 2) {
 
   .topbar {
     min-height: 61px;
-    padding: 0 14px;
+    padding: 0 10px;
   }
 
   .topbar-user {
-    gap: 7px;
+    gap: 5px;
   }
 
   .topbar .brand {
@@ -909,13 +979,29 @@ td:nth-last-child(-n + 2) {
     font-size: 14px;
   }
 
-  .user-name {
-    display: none;
+  .profile-chip {
+    gap: 6px;
+    padding: 3px 4px 3px 8px;
+  }
+
+  .avatar-control {
+    width: 36px;
+    height: 36px;
+  }
+
+  .avatar-control::after {
+    width: 14px;
+    height: 14px;
+    font-size: 11px;
   }
 
   .role-badge {
     padding: 4px 7px;
     font-size: 9px;
+  }
+
+  .profile-details .role-badge {
+    display: none;
   }
 
   .page-shell {
@@ -969,7 +1055,11 @@ td:nth-last-child(-n + 2) {
 }
 
 @media (max-width: 360px) {
-  .role-badge {
+  .profile-details .user-name {
     display: none;
+  }
+
+  .profile-chip {
+    padding: 3px;
   }
 }

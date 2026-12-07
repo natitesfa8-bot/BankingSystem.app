@@ -14,7 +14,17 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
-from flask import Flask, g, jsonify, make_response, render_template, request, send_from_directory, session
+from flask import (
+    Flask,
+    g,
+    jsonify,
+    make_response,
+    render_template,
+    request,
+    send_from_directory,
+    session,
+    url_for,
+)
 from werkzeug.exceptions import HTTPException
 
 
@@ -480,6 +490,43 @@ def create_app(test_config=None):
     @app.get("/")
     def index():
         return render_template("index.html")
+
+    @app.get("/manifest.webmanifest")
+    def web_manifest():
+        manifest = {
+            "id": "/",
+            "name": app.config["BANKING_NAME"],
+            "short_name": app.config["BANKING_NAME"][:12],
+            "description": "A local banking simulation.",
+            "start_url": "/",
+            "scope": "/",
+            "display": "standalone",
+            "background_color": "#f7f4ed",
+            "theme_color": "#f7f4ed",
+            "icons": [
+                {
+                    "src": url_for("static", filename="icons/app-icon-192.png"),
+                    "sizes": "192x192",
+                    "type": "image/png",
+                    "purpose": "any maskable",
+                },
+                {
+                    "src": url_for("static", filename="icons/app-icon-512.png"),
+                    "sizes": "512x512",
+                    "type": "image/png",
+                    "purpose": "any maskable",
+                },
+            ],
+        }
+        response = make_response(jsonify(manifest))
+        response.mimetype = "application/manifest+json"
+        return response
+
+    @app.get("/service-worker.js")
+    def service_worker():
+        return send_from_directory(
+            app.static_folder, "service-worker.js", mimetype="application/javascript"
+        )
 
     @app.post("/api/register")
     def register():
