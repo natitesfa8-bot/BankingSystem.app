@@ -1,4 +1,5 @@
 import csv
+import io
 import sqlite3
 import tempfile
 import unittest
@@ -23,6 +24,18 @@ class BankingWebTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp_dir.cleanup()
+
+    def test_health_ready_and_security_headers(self):
+        health = self.client.get("/health")
+        ready = self.client.get("/ready")
+        self.assertEqual(health.status_code, 200)
+        self.assertEqual(health.get_json()["status"], "ok")
+        self.assertEqual(ready.status_code, 200)
+        self.assertEqual(ready.get_json()["status"], "ready")
+        response = self.client.get("/")
+        self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+        self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
+        self.assertNotIn("Strict-Transport-Security", response.headers)
 
     def register(self, client=None, username="alice"):
         client = client or self.client
@@ -143,6 +156,33 @@ class BankingWebTests(unittest.TestCase):
             headers=headers,
         )
         self.assertEqual(response.status_code, 404)
+
+    def test_avatar_upload_accepts_images_and_rejects_invalid_files(self):
+        user = self.register()
+        headers = self.csrf_headers(user)
+        png = (b"\x89PNG\r\n\x1a\n" + b"\x00" * 32)
+
+        response = self.client.post(
+            "/api/avatar",
+            data={"avatar": (io.BytesIO(png), "profile.png")},
+            headers=headers,
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        avatar_url = response.get_json()["avatar_url"]
+        self.assertIn("/api/avatar/", avatar_url)
+        avatar = self.client.get(avatar_url)
+        self.assertEqual(avatar.status_code, 200)
+        avatar.close()
+
+        response = self.client.post(
+            "/api/avatar",
+            data={"avatar": (io.BytesIO(b"not an image"), "profile.txt")},
+            headers=headers,
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("PNG", response.get_json()["error"])
 
     def test_logout_clears_authenticated_session(self):
         user = self.register()

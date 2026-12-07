@@ -10,3 +10,4 @@ __pycache__/
 /web/banking_web.db
 /web/banking_web.db-shm
 /web/banking_web.db-wal
+/web/avatars/

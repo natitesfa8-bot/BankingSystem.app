@@ -14,7 +14,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
-from flask import Flask, g, jsonify, make_response, render_template, request, session
+from flask import Flask, g, jsonify, make_response, render_template, request, send_from_directory, session
 from werkzeug.exceptions import HTTPException
 
 
@@ -40,14 +40,19 @@ class ApiError(Exception):
 
 def create_app(test_config=None):
     app = Flask(__name__, template_folder="templates", static_folder="static")
+    environment = os.environ.get("BANKING_WEB_ENV", "development").lower()
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("BANKING_WEB_SECRET") or secrets.token_hex(32),
         DATABASE=os.environ.get("BANKING_WEB_DATABASE", str(ROOT / "banking_web.db")),
         BANKING_NAME=os.environ.get("BANKING_WEB_NAME", "Northstar Banking").strip(),
         SAVINGS_APY=float(os.environ.get("BANKING_WEB_SAVINGS_APY", SAVINGS_APY)),
         LOAN_APR=float(os.environ.get("BANKING_WEB_LOAN_APR", LOAN_APR)),
+        ENVIRONMENT=environment,
+        MAX_CONTENT_LENGTH=3 * 1024 * 1024,
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=environment == "production",
+        PERMANENT_SESSION_LIFETIME=60 * 60,
     )
     if test_config:
         app.config.update(test_config)
@@ -169,7 +174,7 @@ def create_app(test_config=None):
 
     def load_user(db, user_id):
         return db.execute(
-            "SELECT id, username, role, active FROM users WHERE id = ?", (user_id,)
+            "SELECT id, username, role, active, avatar_path FROM users WHERE id = ?", (user_id,)
         ).fetchone()
 
     def accrue_monthly_interest(db):
@@ -342,8 +347,39 @@ def create_app(test_config=None):
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "same-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; "
+            "img-src 'self' data: blob:; "
+            "script-src 'self'; "
+            "style-src 'self'; "
+            "connect-src 'self'; "
+            "frame-ancestors 'none'; "
+            "base-uri 'self'; "
+            "form-action 'self'"
+        )
+        if app.config["ENVIRONMENT"] == "production":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    @app.get("/health")
+    def health():
+        return jsonify(status="ok", environment=app.config["ENVIRONMENT"])
+
+    @app.get("/ready")
+    def readiness():
+        db = None
+        try:
+            db = sqlite3.connect(app.config["DATABASE"], timeout=2)
+            with db:
+                db.execute("SELECT 1").fetchone()
+            return jsonify(status="ready")
+        except sqlite3.Error:
+            return jsonify(status="unavailable"), 503
+        finally:
+            if db is not None:
+                db.close()
 
     def initialize_database():
         database_path = Path(app.config["DATABASE"])
@@ -418,6 +454,11 @@ def create_app(test_config=None):
                 );
                 """
             )
+            user_columns = {
+                row[1] for row in db.execute("PRAGMA table_info(users)").fetchall()
+            }
+            if "avatar_path" not in user_columns:
+                db.execute("ALTER TABLE users ADD COLUMN avatar_path TEXT")
             account_columns = {
                 row[1] for row in db.execute("PRAGMA table_info(accounts)").fetchall()
             }
@@ -483,9 +524,11 @@ def create_app(test_config=None):
             raise ApiError("That username is already registered.", 409)
 
         session.clear()
+        session.permanent = True
         session["user_id"] = user_id
         session["csrf_token"] = secrets.token_urlsafe(32)
-        return jsonify(username=username, role=role, csrf_token=session["csrf_token"]), 201
+        return jsonify(username=username, role=role, avatar_url=None,
+                       csrf_token=session["csrf_token"]), 201
 
     @app.post("/api/login")
     def login():
@@ -497,7 +540,7 @@ def create_app(test_config=None):
 
         with atomic() as db:
             user = db.execute(
-                "SELECT id, username, password_salt, password_hash, role, active, "
+                "SELECT id, username, password_salt, password_hash, role, active, avatar_path, "
                 "failed_login_attempts, locked_until_epoch "
                 "FROM users WHERE username = ?",
                 (username,),
@@ -551,9 +594,15 @@ def create_app(test_config=None):
             raise ApiError("Username or password is incorrect.", 401)
 
         session.clear()
+        session.permanent = True
         session["user_id"] = user_id
         session["csrf_token"] = secrets.token_urlsafe(32)
-        return jsonify(username=username, role=role, csrf_token=session["csrf_token"])
+        return jsonify(
+            username=username,
+            role=role,
+            avatar_url=f"/api/avatar/{user['avatar_path']}" if user["avatar_path"] else None,
+            csrf_token=session["csrf_token"],
+        )
 
     @app.post("/api/logout")
     @require_login
@@ -574,8 +623,51 @@ def create_app(test_config=None):
             authenticated=True,
             username=user["username"],
             role=user["role"],
+            avatar_url=f"/api/avatar/{user['avatar_path']}" if user["avatar_path"] else None,
             csrf_token=session["csrf_token"],
         )
+
+    @app.post("/api/avatar")
+    @require_login
+    @require_csrf
+    def upload_avatar():
+        upload = request.files.get("avatar")
+        if upload is None or not upload.filename:
+            raise ApiError("Choose an image to upload.")
+        data = upload.read(2 * 1024 * 1024 + 1)
+        if len(data) > 2 * 1024 * 1024:
+            raise ApiError("Profile photo must be 2 MB or smaller.")
+        is_png = data.startswith(b"\x89PNG\r\n\x1a\n")
+        is_jpeg = data.startswith(b"\xff\xd8\xff")
+        is_gif = data.startswith((b"GIF87a", b"GIF89a"))
+        is_webp = len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP"
+        if not (is_png or is_jpeg or is_gif or is_webp):
+            raise ApiError("Choose a PNG, JPEG, GIF, or WebP image.")
+
+        extension = ".png" if is_png else ".jpg" if is_jpeg else ".gif" if is_gif else ".webp"
+        filename = f"{uuid.uuid4().hex}{extension}"
+        avatar_dir = ROOT / "avatars"
+        avatar_dir.mkdir(parents=True, exist_ok=True)
+        (avatar_dir / filename).write_bytes(data)
+
+        with atomic() as db:
+            previous = load_user(db, session["user_id"])["avatar_path"]
+            db.execute(
+                "UPDATE users SET avatar_path = ? WHERE id = ?",
+                (filename, session["user_id"]),
+            )
+        if previous:
+            previous_file = avatar_dir / Path(previous).name
+            if previous_file.is_file():
+                previous_file.unlink()
+        return jsonify(avatar_url=f"/api/avatar/{filename}")
+
+    @app.get("/api/avatar/<filename>")
+    @require_login
+    def get_avatar(filename):
+        if Path(filename).name != filename:
+            raise ApiError("Avatar not found.", 404)
+        return send_from_directory(ROOT / "avatars", filename)
 
     @app.get("/api/admin/customers")
     @require_login

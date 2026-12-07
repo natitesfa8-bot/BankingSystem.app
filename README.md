@@ -62,6 +62,38 @@ when a user signs in or opens the dashboard. For automated tests, run:
 python -m unittest discover -s web -p "test_*.py"
 ```
 
+### Reset a local demo password
+
+From the project directory, run:
+
+```powershell
+python -m web.reset_password
+```
+
+Enter the username (press Enter to use `ashu_user`) and type a new password
+twice when prompted. Password input is hidden and is not sent to the app. The
+tool updates the database selected by `BANKING_WEB_DATABASE`, or defaults to
+`web\banking_web.db`.
+
+Set `BANKING_WEB_ENV=production` only when serving through HTTPS. Production
+mode enables secure session cookies and HSTS. A persistent
+`BANKING_WEB_SECRET` is required across restarts and should be kept private.
+
+### Container deployment
+
+```powershell
+docker build -t banking-system .
+docker run --rm -p 5000:5000 `
+  -e BANKING_WEB_ENV=development `
+  -e BANKING_WEB_SECRET=replace-with-a-random-secret `
+  -v banking-data:/data `
+  banking-system
+```
+
+The container health endpoints are `GET /health` and `GET /ready`. For
+production containers behind HTTPS, set `BANKING_WEB_ENV=production` and
+configure the database volume plus persistent secret.
+
 ### Open the web app on a phone
 
 1. Connect the phone and PC to the same trusted Wi-Fi network.

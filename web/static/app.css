@@ -265,6 +265,38 @@ select:focus {
   font-size: 15px;
 }
 
+.avatar-control {
+  position: relative;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  border: 1px solid #dfe6ef;
+  border-radius: 50%;
+  background: #edf4ff;
+  cursor: pointer;
+  overflow: hidden;
+  place-items: center;
+}
+
+.avatar-control input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.user-avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-initials {
+  color: #42659c;
+  font-size: 12px;
+  font-weight: 800;
+}
+
 .topbar-user {
   display: flex;
   align-items: center;

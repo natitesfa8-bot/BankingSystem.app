@@ -46,6 +46,20 @@ function showAuth() {
   byId("auth-view").classList.remove("hidden");
 }
 
+function renderAvatar(user) {
+  const avatar = byId("user-avatar");
+  const initials = byId("avatar-initials");
+  if (user.avatar_url) {
+    avatar.src = user.avatar_url;
+    avatar.classList.remove("hidden");
+    initials.classList.add("hidden");
+  } else {
+    avatar.classList.add("hidden");
+    initials.textContent = user.username.slice(0, 2).toUpperCase();
+    initials.classList.remove("hidden");
+  }
+}
+
 function showApp(user) {
   state.username = user.username;
   state.role = user.role;
@@ -53,6 +67,7 @@ function showApp(user) {
   byId("auth-view").classList.add("hidden");
   byId("app-view").classList.remove("hidden");
   byId("user-name").textContent = user.username;
+  renderAvatar(user);
   byId("role-badge").textContent = user.role === "ADMIN" ? "Administrator" : "Customer";
   byId("admin-panel").classList.toggle("hidden", user.role !== "ADMIN");
   loadDashboard().catch((error) => notify(error.message, true));
@@ -442,6 +457,29 @@ byId("auth-form").addEventListener("submit", async (event) => {
     setAuthMode("login");
   } catch (error) {
     notify(error.message, true);
+  }
+});
+
+const avatarInput = byId("avatar-input");
+if (avatarInput) avatarInput.addEventListener("change", async (event) => {
+  const file = event.currentTarget.files[0];
+  if (!file) return;
+  const form = new FormData();
+  form.append("avatar", file);
+  try {
+    const headers = new Headers();
+    if (state.csrf) headers.set("X-CSRF-Token", state.csrf);
+    const response = await fetch("/api/avatar", {
+      method: "POST", headers, body: form, credentials: "same-origin",
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Could not upload profile photo.");
+    renderAvatar({ username: state.username, avatar_url: payload.avatar_url });
+    notify("Profile photo updated.");
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    event.currentTarget.value = "";
   }
 });
 
