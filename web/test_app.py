@@ -1,12 +1,14 @@
 import csv
+import hashlib
 import io
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import date
 from pathlib import Path
 
-from web.app import create_app
+from web.app import PASSWORD_ITERATIONS, create_app
 
 
 class BankingWebTests(unittest.TestCase):
@@ -49,6 +51,23 @@ class BankingWebTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201, response.get_json())
         return response.get_json()
+
+    def test_registration_stores_a_salted_password_hash(self):
+        password = "correct horse battery"
+        self.register()
+
+        with closing(sqlite3.connect(self.app.config["DATABASE"])) as db:
+            salt, stored_hash = db.execute(
+                "SELECT password_salt, password_hash FROM users WHERE username = ?",
+                ("alice",),
+            ).fetchone()
+
+        expected_hash = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), salt, PASSWORD_ITERATIONS, dklen=32
+        )
+        self.assertEqual(len(salt), 16)
+        self.assertEqual(stored_hash, expected_hash)
+        self.assertNotEqual(stored_hash, password.encode("utf-8"))
 
     def csrf_headers(self, user=None, client=None):
         client = client or self.client
