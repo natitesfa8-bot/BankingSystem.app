@@ -150,7 +150,9 @@ p {
   font-size: 14px;
 }
 
-#auth-form {
+#auth-form,
+#recovery-request-form,
+#reset-password-form {
   display: grid;
   gap: 10px;
 }
@@ -257,6 +259,20 @@ select:focus {
   background: transparent;
   font-size: inherit;
   font-weight: 700;
+}
+
+.recovery-link {
+  display: block;
+  margin: 14px auto 0;
+  cursor: pointer;
+}
+
+#email-form {
+  margin-top: 12px;
+}
+
+#password-form {
+  margin-top: 22px;
 }
 
 .demo-note {

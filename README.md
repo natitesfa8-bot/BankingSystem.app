@@ -62,6 +62,25 @@ when a user signs in or opens the dashboard. For automated tests, run:
 python -m unittest discover -s web -p "test_*.py"
 ```
 
+### Email password recovery
+
+The web app supports verified recovery email addresses and one-time password
+reset links that expire after one hour. Email delivery requires an SMTP provider.
+Configure `BANKING_WEB_PUBLIC_URL`, `BANKING_WEB_SMTP_HOST`,
+`BANKING_WEB_SMTP_PORT` (usually `587`), `BANKING_WEB_SMTP_USERNAME`,
+`BANKING_WEB_SMTP_PASSWORD`, `BANKING_WEB_SMTP_FROM`, and
+`BANKING_WEB_SMTP_STARTTLS` (`true` by default). Set these in the hosting
+provider's environment settings; keep SMTP credentials private and never add
+them to the repository.
+
+On Render, `render.yaml` defines the public URL and prompts for the SMTP
+settings. Existing accounts have no recovery email until the account owner
+signs in, adds an address under **Account security**, and verifies it from the
+email link. Users without a previously verified address cannot recover an
+account they can no longer access. This demo uses temporary storage on the free
+Render plan, so accounts and recovery tokens may be lost when the service
+restarts. Do not use real passwords, personal information, or financial data.
+
 ### Reset a local demo password
 
 From the project directory, run:

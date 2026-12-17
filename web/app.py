@@ -8,9 +8,12 @@ import os
 import re
 import secrets
 import sqlite3
+import smtplib
+import ssl
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
+from email.message import EmailMessage
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 
@@ -35,6 +38,7 @@ PASSWORD_HASH_BYTES = 32
 LOCKOUT_SECONDS = 30
 MAX_AMOUNT = Decimal("100000000.00")
 USERNAME_RE = re.compile(r"^[A-Za-z0-9_]{3,32}$")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 ACCOUNT_TYPES = {"CHECKING", "SAVINGS", "BUSINESS"}
 SAVINGS_APY = 0.02
 LOAN_APR = 0.08
@@ -55,6 +59,16 @@ def create_app(test_config=None):
         SECRET_KEY=os.environ.get("BANKING_WEB_SECRET") or secrets.token_hex(32),
         DATABASE=os.environ.get("BANKING_WEB_DATABASE", str(ROOT / "banking_web.db")),
         BANKING_NAME=os.environ.get("BANKING_WEB_NAME", "Northstar Banking").strip(),
+        PUBLIC_URL=os.environ.get(
+            "BANKING_WEB_PUBLIC_URL", "http://127.0.0.1:5000"
+        ).rstrip("/"),
+        SMTP_HOST=os.environ.get("BANKING_WEB_SMTP_HOST", ""),
+        SMTP_PORT=int(os.environ.get("BANKING_WEB_SMTP_PORT", "587")),
+        SMTP_USERNAME=os.environ.get("BANKING_WEB_SMTP_USERNAME", ""),
+        SMTP_PASSWORD=os.environ.get("BANKING_WEB_SMTP_PASSWORD", ""),
+        SMTP_FROM=os.environ.get("BANKING_WEB_SMTP_FROM", ""),
+        SMTP_STARTTLS=os.environ.get("BANKING_WEB_SMTP_STARTTLS", "true").lower()
+        in {"1", "true", "yes"},
         SAVINGS_APY=float(os.environ.get("BANKING_WEB_SAVINGS_APY", SAVINGS_APY)),
         LOAN_APR=float(os.environ.get("BANKING_WEB_LOAN_APR", LOAN_APR)),
         ENVIRONMENT=environment,
@@ -97,7 +111,12 @@ def create_app(test_config=None):
         def wrapped(*args, **kwargs):
             user_id = session.get("user_id")
             user = load_user(get_db(), user_id) if user_id else None
-            if user is None or not user["active"]:
+            if (
+                user is None
+                or not user["active"]
+                or session.get("password_changed_epoch")
+                != user["password_changed_epoch"]
+            ):
                 session.clear()
                 raise ApiError("Sign in to continue.", 401)
             return view(*args, **kwargs)
@@ -120,6 +139,100 @@ def create_app(test_config=None):
         if not isinstance(data, dict):
             raise ApiError("Send a valid JSON object.")
         return data
+
+    def normalized_email(value):
+        if not isinstance(value, str):
+            raise ApiError("Enter a valid email address.")
+        address = value.strip().lower()
+        if len(address) > 254 or not EMAIL_RE.fullmatch(address):
+            raise ApiError("Enter a valid email address.")
+        return address
+
+    def email_is_configured():
+        return bool(
+            app.config["PUBLIC_URL"]
+            and app.config["SMTP_HOST"]
+            and app.config["SMTP_FROM"]
+            and (
+                app.config["ENVIRONMENT"] != "production"
+                or app.config["PUBLIC_URL"].startswith("https://")
+            )
+        )
+
+    def send_account_email(recipient, subject, body):
+        if not email_is_configured():
+            raise ApiError(
+                "Email recovery is not configured. Contact the app administrator.",
+                503,
+            )
+        message = EmailMessage()
+        message["Subject"] = subject
+        message["From"] = app.config["SMTP_FROM"]
+        message["To"] = recipient
+        message.set_content(body)
+        try:
+            with smtplib.SMTP(
+                app.config["SMTP_HOST"], app.config["SMTP_PORT"], timeout=10
+            ) as mailer:
+                if app.config["SMTP_STARTTLS"]:
+                    mailer.starttls(context=ssl.create_default_context())
+                if app.config["SMTP_USERNAME"]:
+                    mailer.login(
+                        app.config["SMTP_USERNAME"], app.config["SMTP_PASSWORD"]
+                    )
+                mailer.send_message(message)
+        except (OSError, smtplib.SMTPException, ValueError):
+            app.logger.exception("Account email delivery failed.")
+            raise ApiError("Email delivery is temporarily unavailable.", 503)
+
+    def send_limit_key(email, purpose):
+        return hmac.new(
+            str(app.config["SECRET_KEY"]).encode("utf-8"),
+            f"{purpose}:{email}".encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def claim_email_send(db, email, purpose, now):
+        key = send_limit_key(email, purpose)
+        last_sent = db.execute(
+            "SELECT last_sent_epoch FROM email_send_limits WHERE email_hash = ?",
+            (key,),
+        ).fetchone()
+        if last_sent and now - last_sent["last_sent_epoch"] < 60:
+            return False
+        db.execute(
+            "INSERT INTO email_send_limits (email_hash, last_sent_epoch) VALUES (?, ?) "
+            "ON CONFLICT(email_hash) DO UPDATE SET last_sent_epoch = excluded.last_sent_epoch",
+            (key, now),
+        )
+        return True
+
+    def create_account_token(db, user_id, purpose, now):
+        token = secrets.token_urlsafe(32)
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        db.execute(
+            "DELETE FROM account_tokens WHERE user_id = ? AND purpose = ?",
+            (user_id, purpose),
+        )
+        db.execute(
+            "INSERT INTO account_tokens "
+            "(token_hash, user_id, purpose, expires_epoch, created_epoch) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (token_hash, user_id, purpose, now + 3600, now),
+        )
+        return token
+
+    def account_token(db, token, purpose, now):
+        if not isinstance(token, str) or not 32 <= len(token) <= 128:
+            return None
+        token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        return db.execute(
+            "SELECT account_tokens.user_id FROM account_tokens "
+            "JOIN users ON users.id = account_tokens.user_id "
+            "WHERE account_tokens.token_hash = ? AND account_tokens.purpose = ? "
+            "AND account_tokens.expires_epoch > ? AND users.active = 1",
+            (token_hash, purpose, now),
+        ).fetchone()
 
     def parse_amount(value):
         try:
@@ -184,7 +297,10 @@ def create_app(test_config=None):
 
     def load_user(db, user_id):
         return db.execute(
-            "SELECT id, username, role, active, avatar_path FROM users WHERE id = ?", (user_id,)
+            "SELECT id, username, role, active, avatar_path, email, email_verified, "
+            "password_changed_epoch "
+            "FROM users WHERE id = ?",
+            (user_id,),
         ).fetchone()
 
     def accrue_monthly_interest(db):
@@ -407,7 +523,23 @@ def create_app(test_config=None):
                     role TEXT NOT NULL CHECK(role IN ('ADMIN', 'CUSTOMER')),
                     active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0, 1)),
                     failed_login_attempts INTEGER NOT NULL DEFAULT 0,
-                    locked_until_epoch INTEGER NOT NULL DEFAULT 0
+                    locked_until_epoch INTEGER NOT NULL DEFAULT 0,
+                    email TEXT,
+                    email_verified INTEGER NOT NULL DEFAULT 0 CHECK(email_verified IN (0, 1)),
+                    password_changed_epoch INTEGER NOT NULL DEFAULT 0
+                );
+                CREATE TABLE IF NOT EXISTS account_tokens (
+                    token_hash TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    purpose TEXT NOT NULL
+                        CHECK(purpose IN ('email_verification', 'password_reset')),
+                    expires_epoch INTEGER NOT NULL,
+                    created_epoch INTEGER NOT NULL,
+                    UNIQUE(user_id, purpose)
+                );
+                CREATE TABLE IF NOT EXISTS email_send_limits (
+                    email_hash TEXT PRIMARY KEY,
+                    last_sent_epoch INTEGER NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS accounts (
                     account_number TEXT PRIMARY KEY,
@@ -469,6 +601,21 @@ def create_app(test_config=None):
             }
             if "avatar_path" not in user_columns:
                 db.execute("ALTER TABLE users ADD COLUMN avatar_path TEXT")
+            if "email" not in user_columns:
+                db.execute("ALTER TABLE users ADD COLUMN email TEXT")
+            if "email_verified" not in user_columns:
+                db.execute(
+                    "ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0"
+                )
+            if "password_changed_epoch" not in user_columns:
+                db.execute(
+                    "ALTER TABLE users ADD COLUMN password_changed_epoch "
+                    "INTEGER NOT NULL DEFAULT 0"
+                )
+            db.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS users_by_email "
+                "ON users(email COLLATE NOCASE) WHERE email IS NOT NULL"
+            )
             account_columns = {
                 row[1] for row in db.execute("PRAGMA table_info(accounts)").fetchall()
             }
@@ -534,12 +681,17 @@ def create_app(test_config=None):
         username = str(data.get("username", "")).strip()
         password = data.get("password")
         owner_name = str(data.get("owner_name", "")).strip()
+        email = data.get("email", "")
         if not USERNAME_RE.fullmatch(username):
             raise ApiError("Username must be 3–32 letters, numbers, or underscores.")
         if not isinstance(password, str) or len(password) < 8 or len(password) > 256:
             raise ApiError("Password must be between 8 and 256 characters.")
         if not owner_name or len(owner_name) > 80:
             raise ApiError("Enter a name between 1 and 80 characters.")
+        if email:
+            email = normalized_email(email)
+        else:
+            email = None
 
         salt = secrets.token_bytes(PASSWORD_SALT_BYTES)
         password_hash = hashlib.pbkdf2_hmac(
@@ -552,9 +704,10 @@ def create_app(test_config=None):
                     "SELECT 1 FROM users LIMIT 1"
                 ).fetchone() is None else "CUSTOMER"
                 cursor = db.execute(
-                    "INSERT INTO users (username, password_salt, password_hash, role) "
-                    "VALUES (?, ?, ?, ?)",
-                    (username, salt, password_hash, role),
+                    "INSERT INTO users "
+                    "(username, password_salt, password_hash, role, email) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (username, salt, password_hash, role, email),
                 )
                 user_id = cursor.lastrowid
                 account_number = new_account_number(db)
@@ -568,13 +721,15 @@ def create_app(test_config=None):
                     ),
                 )
         except sqlite3.IntegrityError:
-            raise ApiError("That username is already registered.", 409)
+            raise ApiError("That username or email is already registered.", 409)
 
         session.clear()
         session.permanent = True
         session["user_id"] = user_id
+        session["password_changed_epoch"] = 0
         session["csrf_token"] = secrets.token_urlsafe(32)
-        return jsonify(username=username, role=role, avatar_url=None,
+        return jsonify(username=username, role=role, avatar_url=None, email=email,
+                       email_verified=False,
                        csrf_token=session["csrf_token"]), 201
 
     @app.post("/api/login")
@@ -588,7 +743,8 @@ def create_app(test_config=None):
         with atomic() as db:
             user = db.execute(
                 "SELECT id, username, password_salt, password_hash, role, active, avatar_path, "
-                "failed_login_attempts, locked_until_epoch "
+                "failed_login_attempts, locked_until_epoch, email, email_verified, "
+                "password_changed_epoch "
                 "FROM users WHERE username = ?",
                 (username,),
             ).fetchone()
@@ -643,11 +799,15 @@ def create_app(test_config=None):
         session.clear()
         session.permanent = True
         session["user_id"] = user_id
+        session["password_changed_epoch"] = user["password_changed_epoch"]
         session["csrf_token"] = secrets.token_urlsafe(32)
         return jsonify(
             username=username,
             role=role,
             avatar_url=f"/api/avatar/{user['avatar_path']}" if user["avatar_path"] else None,
+            email=user["email"],
+            email_verified=bool(user["email_verified"]),
+            password_changed_epoch=user["password_changed_epoch"],
             csrf_token=session["csrf_token"],
         )
 
@@ -667,7 +827,8 @@ def create_app(test_config=None):
 
         with atomic() as db:
             user = db.execute(
-                "SELECT password_salt, password_hash FROM users WHERE id = ?",
+                "SELECT password_salt, password_hash, password_changed_epoch "
+                "FROM users WHERE id = ?",
                 (session["user_id"],),
             ).fetchone()
             current_hash = hashlib.pbkdf2_hmac(
@@ -682,10 +843,166 @@ def create_app(test_config=None):
                 "sha256", new_password.encode("utf-8"), salt, PASSWORD_ITERATIONS,
                 dklen=PASSWORD_HASH_BYTES,
             )
-            db.execute(
-                "UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?",
-                (salt, password_hash, session["user_id"]),
+            changed_epoch = max(
+                int(datetime.now(timezone.utc).timestamp()),
+                user["password_changed_epoch"] + 1,
             )
+            db.execute(
+                "UPDATE users SET password_salt = ?, password_hash = ?, "
+                "password_changed_epoch = ? WHERE id = ?",
+                (salt, password_hash, changed_epoch, session["user_id"]),
+            )
+        session["password_changed_epoch"] = changed_epoch
+        return jsonify(ok=True)
+
+    @app.post("/api/email/verification-request")
+    @require_login
+    @require_csrf
+    def request_email_verification():
+        if not email_is_configured():
+            raise ApiError(
+                "Email recovery is not configured. Contact the app administrator.",
+                503,
+            )
+        data = json_body()
+        email = normalized_email(data.get("email"))
+        user_id = session["user_id"]
+        now = int(datetime.now(timezone.utc).timestamp())
+        try:
+            with atomic() as db:
+                user = db.execute(
+                    "SELECT email, email_verified FROM users WHERE id = ?",
+                    (user_id,),
+                ).fetchone()
+                if user["email"] == email and user["email_verified"]:
+                    return jsonify(ok=True, email_verified=True)
+                duplicate = db.execute(
+                    "SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND id != ?",
+                    (email, user_id),
+                ).fetchone()
+                if duplicate:
+                    raise ApiError("That email is already linked to another account.", 409)
+                if not claim_email_send(db, email, "email_verification", now):
+                    raise ApiError("Wait a minute before requesting another email.", 429)
+                token = create_account_token(
+                    db, user_id, "email_verification", now
+                )
+                db.execute(
+                    "DELETE FROM account_tokens WHERE user_id = ? AND purpose = "
+                    "'password_reset'",
+                    (user_id,),
+                )
+                db.execute(
+                    "UPDATE users SET email = ?, email_verified = 0 WHERE id = ?",
+                    (email, user_id),
+                )
+        except sqlite3.IntegrityError:
+            raise ApiError("That email is already linked to another account.", 409)
+
+        link = f"{app.config['PUBLIC_URL']}/?verify_email={token}"
+        send_account_email(
+            email,
+            f"Verify your {app.config['BANKING_NAME']} email",
+            "Use this link to verify the recovery email for your demo account. "
+            f"The link expires in one hour:\n\n{link}\n\n"
+            "If you did not request this, you can ignore this message.",
+        )
+        return jsonify(ok=True, email_verified=False)
+
+    @app.post("/api/email/verify")
+    def verify_email():
+        data = json_body()
+        now = int(datetime.now(timezone.utc).timestamp())
+        with atomic() as db:
+            token_user = account_token(
+                db, data.get("token"), "email_verification", now
+            )
+            if token_user is None:
+                raise ApiError("This verification link is invalid or expired.", 400)
+            user_id = token_user["user_id"]
+            user = db.execute(
+                "SELECT email FROM users WHERE id = ?", (user_id,)
+            ).fetchone()
+            if user["email"] is None:
+                raise ApiError("This verification link is invalid or expired.", 400)
+            db.execute(
+                "UPDATE users SET email_verified = 1 WHERE id = ?", (user_id,)
+            )
+            db.execute(
+                "DELETE FROM account_tokens WHERE user_id = ? AND purpose = "
+                "'email_verification'",
+                (user_id,),
+            )
+        return jsonify(ok=True)
+
+    @app.post("/api/password/reset/request")
+    def request_password_reset():
+        response_message = (
+            "If a verified account matches that email, a reset link has been sent."
+        )
+        if not email_is_configured():
+            raise ApiError(
+                "Email recovery is not configured. Contact the app administrator.",
+                503,
+            )
+        data = json_body()
+        email = normalized_email(data.get("email"))
+        now = int(datetime.now(timezone.utc).timestamp())
+        token = None
+        with atomic() as db:
+            allowed = claim_email_send(db, email, "password_reset", now)
+            user = db.execute(
+                "SELECT id FROM users WHERE email = ? COLLATE NOCASE "
+                "AND email_verified = 1 AND active = 1",
+                (email,),
+            ).fetchone()
+            if allowed and user is not None:
+                token = create_account_token(
+                    db, user["id"], "password_reset", now
+                )
+        if token:
+            link = f"{app.config['PUBLIC_URL']}/?reset_password={token}"
+            try:
+                send_account_email(
+                    email,
+                    f"Reset your {app.config['BANKING_NAME']} password",
+                    "Use this link to reset the password for your demo account. "
+                    f"The link expires in one hour:\n\n{link}\n\n"
+                    "If you did not request this, you can ignore this message.",
+                )
+            except ApiError:
+                # Keep the response identical to avoid revealing whether an account exists.
+                return jsonify(message=response_message)
+        return jsonify(message=response_message)
+
+    @app.post("/api/password/reset")
+    def reset_password():
+        data = json_body()
+        new_password = data.get("new_password")
+        if not isinstance(new_password, str) or not 8 <= len(new_password) <= 256:
+            raise ApiError("New password must be between 8 and 256 characters.")
+
+        now = int(datetime.now(timezone.utc).timestamp())
+        with atomic() as db:
+            token_user = account_token(db, data.get("token"), "password_reset", now)
+            if token_user is None:
+                raise ApiError("This reset link is invalid or expired.", 400)
+            salt = secrets.token_bytes(PASSWORD_SALT_BYTES)
+            password_hash = hashlib.pbkdf2_hmac(
+                "sha256", new_password.encode("utf-8"), salt, PASSWORD_ITERATIONS,
+                dklen=PASSWORD_HASH_BYTES,
+            )
+            user_id = token_user["user_id"]
+            previous_epoch = db.execute(
+                "SELECT password_changed_epoch FROM users WHERE id = ?", (user_id,)
+            ).fetchone()["password_changed_epoch"]
+            changed_epoch = max(now, previous_epoch + 1)
+            db.execute(
+                "UPDATE users SET password_salt = ?, password_hash = ?, "
+                "password_changed_epoch = ? WHERE id = ?",
+                (salt, password_hash, changed_epoch, user_id),
+            )
+            db.execute("DELETE FROM account_tokens WHERE user_id = ?", (user_id,))
         return jsonify(ok=True)
 
     @app.post("/api/logout")
@@ -700,7 +1017,12 @@ def create_app(test_config=None):
         if not session.get("user_id"):
             return jsonify(authenticated=False)
         user = load_user(get_db(), session["user_id"])
-        if user is None or not user["active"]:
+        if (
+            user is None
+            or not user["active"]
+            or session.get("password_changed_epoch")
+            != user["password_changed_epoch"]
+        ):
             session.clear()
             return jsonify(authenticated=False)
         return jsonify(
@@ -708,6 +1030,8 @@ def create_app(test_config=None):
             username=user["username"],
             role=user["role"],
             avatar_url=f"/api/avatar/{user['avatar_path']}" if user["avatar_path"] else None,
+            email=user["email"],
+            email_verified=bool(user["email_verified"]),
             csrf_token=session["csrf_token"],
         )
 

@@ -15,3 +15,17 @@ services:
         value: /tmp/banking_web.db
       - key: BANKING_WEB_NAME
         value: Northstar Banking
+      - key: BANKING_WEB_PUBLIC_URL
+        value: https://northstar-banking-pwa-demo.onrender.com
+      - key: BANKING_WEB_SMTP_HOST
+        sync: false
+      - key: BANKING_WEB_SMTP_PORT
+        value: "587"
+      - key: BANKING_WEB_SMTP_USERNAME
+        sync: false
+      - key: BANKING_WEB_SMTP_PASSWORD
+        sync: false
+      - key: BANKING_WEB_SMTP_FROM
+        sync: false
+      - key: BANKING_WEB_SMTP_STARTTLS
+        value: "true"

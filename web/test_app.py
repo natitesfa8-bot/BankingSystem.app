@@ -1,12 +1,14 @@
 import csv
 import hashlib
 import io
+import re
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
 
 from web.app import PASSWORD_ITERATIONS, create_app
 
@@ -39,15 +41,18 @@ class BankingWebTests(unittest.TestCase):
         self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
         self.assertNotIn("Strict-Transport-Security", response.headers)
 
-    def register(self, client=None, username="alice"):
+    def register(self, client=None, username="alice", email=None):
         client = client or self.client
+        data = {
+            "username": username,
+            "password": "correct horse battery",
+            "owner_name": "Alice Example",
+        }
+        if email is not None:
+            data["email"] = email
         response = client.post(
             "/api/register",
-            json={
-                "username": username,
-                "password": "correct horse battery",
-                "owner_name": "Alice Example",
-            },
+            json=data,
         )
         self.assertEqual(response.status_code, 201, response.get_json())
         return response.get_json()
@@ -284,6 +289,129 @@ class BankingWebTests(unittest.TestCase):
             ).status_code,
             200,
         )
+
+    def test_email_password_recovery_verifies_address_and_uses_reset_once(self):
+        email = "alice@example.test"
+        user = self.register(email=email)
+        self.app.config.update(
+            PUBLIC_URL="https://banking.example.test",
+            SMTP_HOST="smtp.example.test",
+            SMTP_PORT=587,
+            SMTP_USERNAME="mailer",
+            SMTP_PASSWORD="mail-secret",
+            SMTP_FROM="Northstar <no-reply@example.test>",
+            SMTP_STARTTLS=False,
+        )
+
+        with patch("web.app.smtplib.SMTP") as smtp_factory:
+            mailer = smtp_factory.return_value.__enter__.return_value
+            response = self.client.post(
+                "/api/email/verification-request",
+                json={"email": email},
+                headers=self.csrf_headers(user),
+            )
+            self.assertEqual(response.status_code, 200, response.get_json())
+            verification_message = mailer.send_message.call_args.args[0]
+            verification_token = re.search(
+                r"verify_email=([A-Za-z0-9_-]+)",
+                verification_message.get_content(),
+            ).group(1)
+
+            response = self.client.post(
+                "/api/email/verify", json={"token": verification_token}
+            )
+            self.assertEqual(response.status_code, 200, response.get_json())
+            self.assertTrue(self.client.get("/api/session").get_json()["email_verified"])
+            response = self.client.post(
+                "/api/email/verify", json={"token": verification_token}
+            )
+            self.assertEqual(response.status_code, 400)
+
+            response = self.client.post(
+                "/api/password/reset/request", json={"email": email}
+            )
+            self.assertEqual(response.status_code, 200, response.get_json())
+            reset_message = mailer.send_message.call_args.args[0]
+            reset_token = re.search(
+                r"reset_password=([A-Za-z0-9_-]+)", reset_message.get_content()
+            ).group(1)
+            generic_message = response.get_json()["message"]
+            response = self.client.post(
+                "/api/password/reset/request", json={"email": email}
+            )
+            self.assertEqual(response.get_json()["message"], generic_message)
+            self.assertEqual(mailer.send_message.call_count, 2)
+
+            token_hash = hashlib.sha256(reset_token.encode("utf-8")).hexdigest()
+            with closing(sqlite3.connect(self.app.config["DATABASE"])) as db:
+                db.execute(
+                    "UPDATE account_tokens SET expires_epoch = 0 WHERE token_hash = ?",
+                    (token_hash,),
+                )
+                db.execute("UPDATE email_send_limits SET last_sent_epoch = 0")
+                db.commit()
+            response = self.client.post(
+                "/api/password/reset",
+                json={"token": reset_token, "new_password": "updated private test pass"},
+            )
+            self.assertEqual(response.status_code, 400)
+
+            response = self.client.post(
+                "/api/password/reset/request", json={"email": email}
+            )
+            self.assertEqual(response.status_code, 200)
+            reset_message = mailer.send_message.call_args.args[0]
+            reset_token = re.search(
+                r"reset_password=([A-Za-z0-9_-]+)", reset_message.get_content()
+            ).group(1)
+
+        new_password = "new private demo password"
+        response = self.client.post(
+            "/api/password/reset",
+            json={"token": reset_token, "new_password": new_password},
+        )
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.assertFalse(self.client.get("/api/session").get_json()["authenticated"])
+        self.assertEqual(
+            self.client.post(
+                "/api/login",
+                json={"username": "alice", "password": "correct horse battery"},
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/login",
+                json={"username": "alice", "password": new_password},
+            ).status_code,
+            200,
+        )
+        response = self.client.post(
+            "/api/password/reset",
+            json={"token": reset_token, "new_password": "another private password"},
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_recovery_request_is_generic_and_email_service_must_be_configured(self):
+        user = self.register(email="alice@example.test")
+        response = self.client.post(
+            "/api/email/verification-request",
+            json={"email": "alice@example.test"},
+            headers=self.csrf_headers(user),
+        )
+        self.assertEqual(response.status_code, 503)
+
+        self.app.config.update(
+            PUBLIC_URL="https://banking.example.test",
+            SMTP_HOST="smtp.example.test",
+            SMTP_FROM="no-reply@example.test",
+        )
+        response = self.client.post(
+            "/api/password/reset/request",
+            json={"email": "unknown@example.test"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("If a verified account", response.get_json()["message"])
 
     def test_only_admin_can_manage_customer_access(self):
         administrator = self.register(username="admin_user")

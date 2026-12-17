@@ -6,6 +6,7 @@ const state = {
   selectedAccount: "",
   dashboard: null,
   authMode: "login",
+  recoveryToken: "",
 };
 
 const byId = (id) => document.getElementById(id);
@@ -70,12 +71,24 @@ function showApp(user) {
   renderAvatar(user);
   byId("role-badge").textContent = user.role === "ADMIN" ? "Administrator" : "Customer";
   byId("admin-panel").classList.toggle("hidden", user.role !== "ADMIN");
+  byId("recovery-email-address").value = user.email || "";
+  byId("email-status").textContent = user.email_verified
+    ? `Verified recovery email: ${user.email}`
+    : user.email
+      ? `Recovery email not verified: ${user.email}`
+      : "No recovery email is linked to this account.";
   loadDashboard().catch((error) => notify(error.message, true));
 }
 
 function setAuthMode(mode) {
   state.authMode = mode;
   const registering = mode === "register";
+  byId("auth-form").classList.remove("hidden");
+  byId("recovery-request-form").classList.add("hidden");
+  byId("reset-password-form").classList.add("hidden");
+  byId("verify-email-view").classList.add("hidden");
+  byId("auth-switch").parentElement.classList.remove("hidden");
+  byId("forgot-password").classList.toggle("hidden", registering);
   byId("auth-title").textContent = registering ? "Create your account" : "Welcome back";
   byId("auth-description").textContent = registering
     ? "Your local demo account is ready in moments."
@@ -85,8 +98,34 @@ function setAuthMode(mode) {
   byId("auth-switch").textContent = registering ? "Sign in" : "Create an account";
   byId("name-field").classList.toggle("hidden", !registering);
   byId("owner-name").required = registering;
+  byId("register-email").required = false;
   byId("password").autocomplete = registering ? "new-password" : "current-password";
   byId("password").value = "";
+}
+
+function showRecoveryScreen(screen, token = "") {
+  state.recoveryToken = token;
+  byId("auth-form").classList.add("hidden");
+  byId("auth-switch").parentElement.classList.add("hidden");
+  byId("forgot-password").classList.add("hidden");
+  byId("recovery-request-form").classList.toggle("hidden", screen !== "request");
+  byId("reset-password-form").classList.toggle("hidden", screen !== "reset");
+  byId("verify-email-view").classList.toggle("hidden", screen !== "verify");
+  const views = {
+    request: ["Recover your account", "Enter the verified email linked to your demo account."],
+    reset: ["Choose a new password", "Use a new password you have not shared with anyone."],
+    verify: ["Verify your email", "Confirm this address as your account recovery email."],
+  };
+  const [title, description] = views[screen];
+  byId("auth-title").textContent = title;
+  byId("auth-description").textContent = description;
+}
+
+function returnToLogin() {
+  window.history.replaceState({}, "", "/");
+  byId("recovery-request-form").reset();
+  byId("reset-password-form").reset();
+  setAuthMode("login");
 }
 
 function accountLabel(account) {
@@ -455,6 +494,80 @@ byId("auth-form").addEventListener("submit", async (event) => {
     showApp(user);
     byId("auth-form").reset();
     setAuthMode("login");
+    if (user.email) {
+      notify("Account created. Verify your recovery email in Account security.");
+    }
+  } catch (error) {
+    notify(error.message, true);
+  }
+});
+
+byId("forgot-password").addEventListener("click", () => {
+  showRecoveryScreen("request");
+});
+
+byId("recovery-back").addEventListener("click", returnToLogin);
+byId("reset-back").addEventListener("click", returnToLogin);
+
+byId("recovery-request-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const result = await api("/api/password/reset/request", {
+      method: "POST",
+      body: JSON.stringify(payloadFromForm(event.currentTarget)),
+    });
+    event.currentTarget.reset();
+    notify(result.message);
+  } catch (error) {
+    notify(error.message, true);
+  }
+});
+
+byId("reset-password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const newPassword = byId("reset-new-password").value;
+  if (newPassword !== byId("reset-password-confirm").value) {
+    notify("New passwords do not match.", true);
+    return;
+  }
+  try {
+    await api("/api/password/reset", {
+      method: "POST",
+      body: JSON.stringify({
+        token: state.recoveryToken,
+        new_password: newPassword,
+      }),
+    });
+    returnToLogin();
+    notify("Password reset. Sign in with your new password.");
+  } catch (error) {
+    notify(error.message, true);
+  }
+});
+
+byId("verify-email-submit").addEventListener("click", async () => {
+  try {
+    await api("/api/email/verify", {
+      method: "POST",
+      body: JSON.stringify({ token: state.recoveryToken }),
+    });
+    returnToLogin();
+    notify("Recovery email verified.");
+  } catch (error) {
+    notify(error.message, true);
+  }
+});
+
+byId("email-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const result = await api("/api/email/verification-request", {
+      method: "POST",
+      body: JSON.stringify({ email: byId("recovery-email-address").value }),
+    });
+    byId("email-status").textContent = result.email_verified
+      ? "This recovery email is already verified."
+      : "Verification link sent. Check your email and confirm the address.";
   } catch (error) {
     notify(error.message, true);
   }
@@ -669,9 +782,20 @@ if ("serviceWorker" in navigator && window.isSecureContext) {
   });
 }
 
-api("/api/session")
-  .then((user) => {
-    if (user.authenticated) showApp(user);
-    else showAuth();
-  })
-  .catch(() => showAuth());
+const recoveryQuery = new URLSearchParams(window.location.search);
+const emailVerificationToken = recoveryQuery.get("verify_email");
+const passwordResetToken = recoveryQuery.get("reset_password");
+if (emailVerificationToken) {
+  showAuth();
+  showRecoveryScreen("verify", emailVerificationToken);
+} else if (passwordResetToken) {
+  showAuth();
+  showRecoveryScreen("reset", passwordResetToken);
+} else {
+  api("/api/session")
+    .then((user) => {
+      if (user.authenticated) showApp(user);
+      else showAuth();
+    })
+    .catch(() => showAuth());
+}
