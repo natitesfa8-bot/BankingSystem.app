@@ -1,12 +1,12 @@
 :root {
   color-scheme: light;
-  --ink: #28251f;
-  --muted: #7d7669;
-  --line: #e9e3d8;
-  --paper: #fffefa;
-  --canvas: #f7f4ed;
-  --accent: #bd913d;
-  --accent-dark: #95702c;
+  --ink: #17243b;
+  --muted: #718099;
+  --line: #e5eaf2;
+  --paper: #ffffff;
+  --canvas: #f5f7fc;
+  --accent: #3478e5;
+  --accent-dark: #285dcc;
   --green: #168b70;
   --red: #bd4d59;
   --shadow-card: 0 12px 32px rgba(48, 39, 20, .06);
@@ -26,8 +26,8 @@ body {
   margin: 0;
   color: var(--ink);
   background:
-    radial-gradient(ellipse at 4% 12%, rgba(196, 154, 69, .1), transparent 28rem),
-    radial-gradient(ellipse at 96% 28%, rgba(139, 112, 59, .055), transparent 25rem),
+    radial-gradient(ellipse at 4% 12%, rgba(52, 120, 229, .12), transparent 28rem),
+    radial-gradient(ellipse at 96% 28%, rgba(64, 195, 160, .07), transparent 25rem),
     var(--canvas);
 }
 
@@ -66,8 +66,8 @@ select:disabled {
   padding: 28px 18px;
   place-items: center;
   background:
-    radial-gradient(ellipse at 18% 20%, rgba(201, 164, 94, .2), transparent 37%),
-    radial-gradient(ellipse at 85% 82%, rgba(104, 87, 52, .11), transparent 34%),
+    radial-gradient(ellipse at 18% 20%, rgba(77, 145, 255, .16), transparent 37%),
+    radial-gradient(ellipse at 85% 82%, rgba(64, 195, 160, .09), transparent 34%),
     var(--canvas);
 }
 
@@ -89,7 +89,7 @@ select:disabled {
   right: 0;
   left: 0;
   height: 4px;
-  background: linear-gradient(90deg, #8e6827, #e0bd6e, #8e6827);
+  background: linear-gradient(90deg, #3478e5, #40c3a0);
   content: "";
 }
 
@@ -115,8 +115,8 @@ select:disabled {
   height: 34px;
   border-radius: 11px;
   color: white;
-  background: linear-gradient(145deg, #ddbd72, #a77825);
-  box-shadow: 0 5px 12px rgba(119, 87, 30, .22);
+  background: linear-gradient(145deg, #5b91fb, #285dcc);
+  box-shadow: 0 5px 12px rgba(41, 93, 204, .22);
   font-size: 17px;
   place-items: center;
 }
@@ -176,8 +176,8 @@ select {
 
 input:focus,
 select:focus {
-  border-color: #c9a85d;
-  box-shadow: 0 0 0 4px rgba(189, 145, 61, .14);
+  border-color: #75a5f0;
+  box-shadow: 0 0 0 4px rgba(52, 120, 229, .14);
 }
 
 #auth-form label:not(:first-child) {
@@ -202,14 +202,14 @@ select:focus {
 }
 
 .button-primary {
-  color: #2b2416;
-  background: linear-gradient(115deg, #e2c77f, #c49a46);
-  box-shadow: 0 7px 16px rgba(143, 105, 36, .2);
+  color: white;
+  background: linear-gradient(115deg, #437ced, #3265d7);
+  box-shadow: 0 7px 16px rgba(46, 101, 207, .2);
 }
 
 .button-primary:hover:not(:disabled) {
-  background: linear-gradient(115deg, #e8d18f, #b88832);
-  box-shadow: 0 9px 20px rgba(143, 105, 36, .28);
+  background: linear-gradient(115deg, #356fe0, #2456c4);
+  box-shadow: 0 9px 20px rgba(46, 101, 207, .28);
 }
 
 .button-outline {
@@ -219,8 +219,8 @@ select:focus {
 }
 
 .button-outline:hover:not(:disabled) {
-  border-color: #d3bb80;
-  background: #fcf8ed;
+  border-color: #9eb9e5;
+  background: #f8faff;
 }
 
 .button-danger-outline {
@@ -300,11 +300,11 @@ select:focus {
   flex: 0 0 auto;
   width: 44px;
   height: 44px;
-  border: 2px solid #fffefa;
+  border: 2px solid #ffffff;
   border-radius: 50%;
-  background: #f6eed9;
+  background: #edf4ff;
   cursor: pointer;
-  box-shadow: 0 0 0 1px #e8dfcb, 0 3px 8px rgba(48, 39, 20, .12);
+  box-shadow: 0 0 0 1px #dfe6ef, 0 3px 8px rgba(34, 54, 86, .12);
   overflow: hidden;
   place-items: center;
   transition: box-shadow .18s ease, transform .18s ease;
@@ -312,11 +312,11 @@ select:focus {
 
 .avatar-control:hover {
   transform: translateY(-1px);
-  box-shadow: 0 0 0 2px #c9a85d, 0 5px 12px rgba(48, 39, 20, .15);
+  box-shadow: 0 0 0 2px #75a5f0, 0 5px 12px rgba(34, 54, 86, .15);
 }
 
 .avatar-control:focus-within {
-  outline: 3px solid rgba(189, 145, 61, .38);
+  outline: 3px solid rgba(52, 120, 229, .38);
   outline-offset: 3px;
 }
 
@@ -328,10 +328,10 @@ select:focus {
   display: grid;
   width: 16px;
   height: 16px;
-  border: 1px solid #fffefa;
+  border: 1px solid #ffffff;
   border-radius: 50%;
-  color: #2b2416;
-  background: #d7b45f;
+  color: #ffffff;
+  background: #3478e5;
   content: "+";
   font-size: 12px;
   font-weight: 800;
@@ -361,7 +361,7 @@ select:focus {
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  color: #745a25;
+  color: #42659c;
   font-size: 14px;
   font-weight: 800;
   place-items: center;
@@ -379,10 +379,10 @@ select:focus {
   align-items: center;
   gap: 11px;
   padding: 5px 7px 5px 12px;
-  border: 1px solid #e9e3d8;
+  border: 1px solid #dfe6ef;
   border-radius: 999px;
-  background: rgba(255, 254, 250, .96);
-  box-shadow: 0 4px 12px rgba(48, 39, 20, .05);
+  background: rgba(255, 255, 255, .94);
+  box-shadow: 0 4px 12px rgba(34, 54, 86, .05);
 }
 
 .profile-details {
@@ -396,8 +396,8 @@ select:focus {
 .role-badge {
   padding: 5px 9px;
   border-radius: 999px;
-  color: #745a25;
-  background: #f6eed9;
+  color: #42659c;
+  background: #edf4ff;
   font-size: 10px;
   font-weight: 750;
   letter-spacing: .2px;
@@ -481,7 +481,7 @@ select:focus {
   background:
     radial-gradient(ellipse at 82% 0%, rgba(220, 184, 104, .34), transparent 38%),
     radial-gradient(ellipse at 100% 100%, rgba(180, 139, 59, .22), transparent 36%),
-    linear-gradient(120deg, #211f1a, #3c3528 68%, #514328);
+    linear-gradient(120deg, #172c4e, #2b5286 68%, #315c91);
   box-shadow: 0 13px 28px rgba(48, 39, 20, .2);
 }
 
@@ -574,8 +574,8 @@ select:focus {
 }
 
 .icon-blue {
-  color: #8b672b;
-  background: #f6eed9;
+  color: #3478e5;
+  background: #edf4ff;
 }
 
 .icon-green {
@@ -643,7 +643,7 @@ select:focus {
 
 .chart-panel {
   min-height: 290px;
-  background: linear-gradient(145deg, #fffefa, #fcfaf4);
+  background: linear-gradient(145deg, #fff, #fcfdff);
 }
 
 .chart-panel canvas {
@@ -831,7 +831,7 @@ tbody tr {
 }
 
 tbody tr:hover {
-  background: #fcf9f0;
+  background: #f8faff;
 }
 
 tbody tr:last-child td {
@@ -879,11 +879,11 @@ td:nth-last-child(-n + 2) {
   bottom: 24px;
   max-width: min(420px, calc(100vw - 36px));
   padding: 13px 17px;
-  border: 1px solid #ead9aa;
+  border: 1px solid #dbe8ff;
   border-radius: 10px;
-  color: #51401c;
-  background: #fffefa;
-  box-shadow: 0 10px 35px rgba(48, 39, 20, .14);
+  color: #28436e;
+  background: #ffffff;
+  box-shadow: 0 10px 35px rgba(34, 54, 86, .14);
   font-size: 12px;
   animation: rise-in .22s ease-out both;
 }
