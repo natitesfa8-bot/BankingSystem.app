@@ -248,6 +248,43 @@ class BankingWebTests(unittest.TestCase):
         response = self.client.get("/api/dashboard")
         self.assertEqual(response.status_code, 401)
 
+    def test_password_change_requires_csrf_and_current_password(self):
+        user = self.register()
+        endpoint = "/api/password"
+        data = {
+            "current_password": "correct horse battery",
+            "new_password": "updated private test password",
+        }
+
+        response = self.client.post(endpoint, json=data)
+        self.assertEqual(response.status_code, 403)
+
+        headers = self.csrf_headers(user)
+        response = self.client.post(
+            endpoint,
+            json={**data, "current_password": "incorrect password"},
+            headers=headers,
+        )
+        self.assertEqual(response.status_code, 400)
+
+        response = self.client.post(endpoint, json=data, headers=headers)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        self.client.post("/api/logout", headers=headers)
+        self.assertEqual(
+            self.client.post(
+                "/api/login",
+                json={"username": "alice", "password": "correct horse battery"},
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/login",
+                json={"username": "alice", "password": data["new_password"]},
+            ).status_code,
+            200,
+        )
+
     def test_only_admin_can_manage_customer_access(self):
         administrator = self.register(username="admin_user")
         customer = self.app.test_client()

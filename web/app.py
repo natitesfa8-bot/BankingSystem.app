@@ -651,6 +651,43 @@ def create_app(test_config=None):
             csrf_token=session["csrf_token"],
         )
 
+    @app.post("/api/password")
+    @require_login
+    @require_csrf
+    def change_password():
+        data = json_body()
+        current_password = data.get("current_password")
+        new_password = data.get("new_password")
+        if not isinstance(current_password, str) or len(current_password) > 256:
+            raise ApiError("Current password is incorrect.", 400)
+        if not isinstance(new_password, str) or not 8 <= len(new_password) <= 256:
+            raise ApiError("New password must be between 8 and 256 characters.")
+        if hmac.compare_digest(current_password, new_password):
+            raise ApiError("Choose a password different from your current one.")
+
+        with atomic() as db:
+            user = db.execute(
+                "SELECT password_salt, password_hash FROM users WHERE id = ?",
+                (session["user_id"],),
+            ).fetchone()
+            current_hash = hashlib.pbkdf2_hmac(
+                "sha256", current_password.encode("utf-8"), user["password_salt"],
+                PASSWORD_ITERATIONS, dklen=PASSWORD_HASH_BYTES,
+            )
+            if not hmac.compare_digest(current_hash, user["password_hash"]):
+                raise ApiError("Current password is incorrect.", 400)
+
+            salt = secrets.token_bytes(PASSWORD_SALT_BYTES)
+            password_hash = hashlib.pbkdf2_hmac(
+                "sha256", new_password.encode("utf-8"), salt, PASSWORD_ITERATIONS,
+                dklen=PASSWORD_HASH_BYTES,
+            )
+            db.execute(
+                "UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?",
+                (salt, password_hash, session["user_id"]),
+            )
+        return jsonify(ok=True)
+
     @app.post("/api/logout")
     @require_login
     @require_csrf

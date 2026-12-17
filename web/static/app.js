@@ -492,6 +492,24 @@ byId("signout").addEventListener("click", async () => {
   }
 });
 
+byId("password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = payloadFromForm(form);
+  if (data.new_password !== data.confirm_password) {
+    notify("New passwords do not match.", true);
+    return;
+  }
+  delete data.confirm_password;
+  try {
+    await api("/api/password", { method: "POST", body: JSON.stringify(data) });
+    form.reset();
+    notify("Password updated.");
+  } catch (error) {
+    notify(error.message, true);
+  }
+});
+
 byId("account-picker").addEventListener("change", (event) => {
   state.selectedAccount = event.target.value;
   loadDashboard(event.target.value).catch((error) => notify(error.message, true));
